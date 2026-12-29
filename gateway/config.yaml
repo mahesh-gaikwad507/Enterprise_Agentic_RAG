@@ -1,0 +1,12 @@
+model_list:
+  - model_name: chat-default
+    litellm_params:
+      model: gemini/gemini-3.5-flash-lite
+      api_key: os.environ/GEMINI_API_KEY
+      timeout: 12
+
+litellm_settings:
+  num_retries: 1 # the gateway is the only layer that retries
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

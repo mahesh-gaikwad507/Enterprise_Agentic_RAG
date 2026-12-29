@@ -1,0 +1,47 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Secret scan
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0 dir /repo --redact
+      - name: Unit tests and dependency audit
+        run: >
+          docker run --rm -v "$PWD:/w" -w /w python:3.12-slim sh -c
+          "pip install -q --upgrade pip==26.2 &&
+          pip install -q -r requirements-dev.txt pip-audit==2.10.1 &&
+          PYTHONPATH=api pytest -q -p no:cacheprovider tests &&
+          pip-audit -r api/requirements.txt"
+
+  stack:
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create throwaway secrets
+        run: |
+          for name in KC_BOOTSTRAP_ADMIN_PASSWORD DEMO_USER_PASSWORD POSTGRES_PASSWORD APP_DB_PASSWORD; do
+            echo "$name=$(openssl rand -hex 16)" >> "$RUNNER_TEMP/rag.env"
+          done
+          echo "LITELLM_MASTER_KEY=sk-$(openssl rand -hex 16)" >> "$RUNNER_TEMP/rag.env"
+          echo "GEMINI_API_KEY=not-set" >> "$RUNNER_TEMP/rag.env"
+      - name: Start stack
+        run: docker compose --env-file "$RUNNER_TEMP/rag.env" up -d --build
+      - name: Smoke and isolation tests
+        run: |
+          docker compose --env-file "$RUNNER_TEMP/rag.env" exec -T api python /scripts/smoke.py --provider-down
+          docker compose --env-file "$RUNNER_TEMP/rag.env" exec -T api python /scripts/rls_check.py
+      - name: Logs on failure
+        if: failure()
+        run: docker compose --env-file "$RUNNER_TEMP/rag.env" ps -a
