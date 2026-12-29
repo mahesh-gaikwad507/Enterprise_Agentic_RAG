@@ -6,6 +6,8 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 os.environ["LITELLM_MASTER_KEY"] = "test-secret-key"
 from app import main  # noqa: E402
@@ -122,6 +124,23 @@ def test_provider_failure_is_safe(monkeypatch, handler, status, code):
     reply = ask(token())
     assert (reply.status_code, reply.json()["error"]["code"]) == (status, code)
     assert "trace" not in reply.text and "test-secret-key" not in reply.text
+
+
+def test_spans_show_the_path_without_content(monkeypatch):
+    exporter = InMemorySpanExporter()
+    main.tracing.provider.add_span_processor(SimpleSpanProcessor(exporter))
+    fake_gateway(monkeypatch, down)
+    headers = token()
+    ask(headers, question="private question")
+    spans = {s.name: s for s in exporter.get_finished_spans()}
+    root = spans["http.request"]
+    assert root.attributes["route"] == "/api/v1/chat"
+    assert root.attributes["status"] == 503
+    for name in ("audit.write", "model.call"):
+        assert spans[name].parent.span_id == root.context.span_id
+    dumped = "".join(s.to_json() for s in spans.values())
+    for secret in ("test-secret-key", headers["Authorization"][7:], "private question"):
+        assert secret not in dumped
 
 
 def test_logs_hold_no_secrets(monkeypatch, caplog):

@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from pydantic_settings import BaseSettings
 from starlette.exceptions import HTTPException
 
-from app import db
+from app import db, tracing
 
 
 class Settings(BaseSettings):
@@ -55,7 +55,12 @@ async def request_context(request: Request, call_next):
     request.state.request_id = str(uuid.uuid4())
     start = time.monotonic()
     try:
-        response = await call_next(request)
+        with tracing.span("http.request", request_id=request.state.request_id,
+                          method=request.method) as span:
+            response = await call_next(request)
+            route = request.scope.get("route")  # the template, never the raw path
+            span.set_attribute("route", getattr(route, "path", "unmatched"))
+            span.set_attribute("status", response.status_code)
     except Exception as exc:  # log the type only: messages can contain secrets
         log.error(json.dumps({"request_id": request.state.request_id, "error": type(exc).__name__}))
         response = error(request, 500, "INTERNAL_ERROR", "Unexpected error.")
@@ -164,8 +169,9 @@ async def me(user: Principal = Depends(principal)):
 @app.post("/api/v1/chat")
 async def chat(body: ChatRequest, request: Request, user: Principal = Depends(principal)):
     try:  # fail closed: no model call without an audit record
-        await db.record_audit(settings.database_url.get_secret_value(), user.tenant_id,
-                              user.user_id, "chat.requested", request.state.request_id)
+        with tracing.span("audit.write"):
+            await db.record_audit(settings.database_url.get_secret_value(), user.tenant_id,
+                                  user.user_id, "chat.requested", request.state.request_id)
     except LookupError:
         raise ApiError(403, "TENANT_CONTEXT_INVALID", "This tenant is not active.")
     except Exception as exc:
@@ -180,8 +186,9 @@ async def chat(body: ChatRequest, request: Request, user: Principal = Depends(pr
     unavailable = ApiError(503, "MODEL_PROVIDER_UNAVAILABLE",
                            "The model service is unavailable. Try again later.", True)
     try:  # no retries here: the gateway owns provider retries
-        async with gateway() as client:
-            reply = await client.post("/v1/chat/completions", json=payload, headers=headers)
+        with tracing.span("model.call", model=settings.model_alias):
+            async with gateway() as client:
+                reply = await client.post("/v1/chat/completions", json=payload, headers=headers)
         if reply.status_code == 429:
             raise ApiError(429, "RATE_LIMITED", "Too many requests. Try again later.", True)
         reply.raise_for_status()

@@ -22,10 +22,10 @@ Gemini unpaid terms: the owner added a key and ran a real call after being told 
 | No secrets in container logs | Security tested (all six, including the Gemini key) | log search on the developer machine, 2026-12-29 |
 | CI (tests, audit, secret scan, stack smoke and isolation) | Passed on GitHub Actions, run #1 (commit 26c57be) | user report, 2026-12-29 |
 | Real provider call through the gateway | End-to-end tested: one call | smoke.py without --provider-down, user output, 2026-12-29 |
-| Tracing | Specified | none |
+| Tracing (OpenTelemetry to console, API only) | Unit tested; not yet seen in the running stack | tests/test_api.py |
 
-Test run: 21 passed in Claude's sandbox. 18 passed earlier on the developer machine.
-Base images in Compose and the API Dockerfile are pinned by digest (2026-12-29); rebuild and CI rerun pending. CI's own tool images are pinned by tag only.
+Test run: 22 passed in Claude's sandbox. 18 passed earlier on the developer machine.
+Base images in Compose and the API Dockerfile are pinned by digest (2026-12-29); CI passed on commit 0a20bb4. CI's own tool images are pinned by tag only.
 
 ## Exit criteria
 - [x] Authenticated request passes through the gateway (real Gemini call, smoke 7/7 on the developer machine, 2026-12-29)
