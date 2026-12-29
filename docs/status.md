@@ -20,14 +20,15 @@ Gemini unpaid terms: the owner added a key and ran a real call after being told 
 | PostgreSQL, Alembic migration, RLS | Security tested (tenant isolation at database level) | scripts/rls_check.py 7/7 on the developer machine, 2026-12-29 |
 | Chat audit record | Integration tested in Claude's sandbox (PostgreSQL 16) | one-off check |
 | No secrets in container logs | Security tested (all six, including the Gemini key) | log search on the developer machine, 2026-12-29 |
-| CI (tests, audit, secret scan, stack smoke and isolation) | Passed on GitHub Actions, run #1 (commit 26c57be) | user report, 2026-12-29 |
+| CI (tests, audit, secret scan, stack smoke and isolation) | Passed on GitHub Actions, latest commit 113c056 | user report, 2026-12-29 |
 | Real provider call through the gateway | End-to-end tested: one call | smoke.py without --provider-down, user output, 2026-12-29 |
-| Tracing (OpenTelemetry to console, API only) | Unit tested; not yet seen in the running stack | tests/test_api.py |
+| Tracing (OpenTelemetry to console, API only) | End-to-end tested: audit and model spans share one trace | user output, 2026-12-29 |
 
 Test run: 22 passed in Claude's sandbox. 18 passed earlier on the developer machine.
 Base images in Compose and the API Dockerfile are pinned by digest (2026-12-29); CI passed on commit 0a20bb4. CI's own tool images are pinned by tag only.
 
 ## Exit criteria
+Phase 1 deliverables and exit criteria checked against spec section 24 on 2026-12-29: all met for a prototype. Phase 0 scope approval by the owner is still open.
 - [x] Authenticated request passes through the gateway (real Gemini call, smoke 7/7 on the developer machine, 2026-12-29)
 - [x] Provider outage is handled safely (end to end with no valid provider key)
 - [x] No secret leakage in logs (six secrets including the Gemini key, all container logs, 2026-12-29)
