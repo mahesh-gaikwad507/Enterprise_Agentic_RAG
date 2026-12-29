@@ -2,6 +2,9 @@
 
 Updated: 2026-12-29. Label: prototype / limited pilot.
 
+## Where to resume
+Phase 1 is complete for a prototype. Phase 2 has not started. Next: owner reviews the Phase 0 documents, then a Phase 2 plan (including where the web screens fit) is presented for approval.
+
 ## Phase 0
 Scope, threat model, decisions and evaluation plan are written (10 sample cases, not reviewed).
 Gemini unpaid terms: the owner added a key and ran a real call after being told the conditions (2026-12-29).
