@@ -2,6 +2,9 @@ FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf6
 WORKDIR /srv
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip==26.2 && pip install --no-cache-dir -r requirements.txt
+# Download the embedding model at build time; containers then run without fetching it.
+RUN python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5', cache_dir='/opt/models')"
+ENV HF_HUB_OFFLINE=1
 COPY app ./app
 COPY alembic.ini .
 COPY migrations ./migrations

@@ -1,6 +1,17 @@
 name: rag
 
 services:
+  qdrant:
+    image: qdrant/qdrant:v1.21.0
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?set it in your env file}
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes:
+      - qdrantdata:/qdrant/storage
+    networks: [default, ingest]
+    mem_limit: 512m
+    # no ports: the vector store stays private
+
   postgres:
     image: postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
     environment:
@@ -60,11 +71,12 @@ services:
     environment:
       DATABASE_URL: postgresql://rag_worker:${WORKER_DB_PASSWORD}@postgres:5432/rag
       PYTHONPATH: /srv
+      QDRANT_API_KEY: ${QDRANT_API_KEY}
     volumes:
       - files:/data/files:ro
       - ./scripts:/scripts:ro
     networks: [ingest] # parses untrusted files: database only, no internet
-    mem_limit: 1g
+    mem_limit: 1536m
     restart: unless-stopped
     depends_on:
       migrate:
@@ -76,6 +88,7 @@ services:
       target: api
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      QDRANT_API_KEY: ${QDRANT_API_KEY}
       DATABASE_URL: postgresql://rag_app:${APP_DB_PASSWORD}@postgres:5432/rag
       DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD} # development smoke test only
     volumes:
@@ -93,6 +106,7 @@ services:
 
 volumes:
   pgdata:
+  qdrantdata:
   files:
 
 networks:

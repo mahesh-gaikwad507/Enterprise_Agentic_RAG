@@ -6,9 +6,10 @@ import time
 import uuid
 from pathlib import Path
 
+import httpx
 import psycopg
 
-from app import parsing
+from app import parsing, vectors
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 log = logging.getLogger("worker")
@@ -25,29 +26,46 @@ def process_one(url: str, file_root: str) -> bool:
     if not row:
         return False
     document_id, tenant_id, media_type, roles = row
+
+    def set_status(status):
+        with psycopg.connect(url) as conn:
+            conn.execute("UPDATE documents SET status = %s WHERE id = %s", (status, document_id))
+
+    stage = "PARSE_FAILED"
     try:
         data = (Path(file_root) / tenant_id / document_id).read_bytes()
         chunks = parsing.chunk(parsing.extract(media_type, data))
-        with psycopg.connect(url) as conn:  # chunks and status commit together
+        ids = [str(uuid.uuid4()) for _ in chunks]
+        stage = "INDEX_FAILED"
+        with psycopg.connect(url) as conn:
             conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
             conn.execute("DELETE FROM chunks WHERE document_id = %s", (document_id,))
             conn.cursor().executemany(
                 "INSERT INTO chunks (id, tenant_id, document_id, ordinal, page, content, "
                 "allowed_roles) VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                [(uuid.uuid4(), tenant_id, document_id, n, page, text, roles)
+                [(ids[n], tenant_id, document_id, n, page, text, roles)
                  for n, (page, text) in enumerate(chunks)])
-            conn.execute("UPDATE documents SET status = 'CHUNKED' WHERE id = %s", (document_id,))
-        result = {"status": "CHUNKED", "chunks": len(chunks)}
+        embeddings = vectors.embed_passages([text for _, text in chunks])
+        vectors.replace_document(document_id, [
+            {"id": i, "vector": v,
+             "payload": {"tenant_id": tenant_id, "document_id": document_id, "allowed_roles": roles}}
+            for i, v in zip(ids, embeddings)])
+        set_status("READY")
+        result = {"status": "READY", "chunks": len(chunks)}
+    except httpx.TransportError as exc:  # Qdrant not reachable: try again later
+        set_status("UPLOADED")
+        result = {"status": "RETRY", "error": type(exc).__name__}
+        time.sleep(10)
     except Exception as exc:  # type only: messages can contain document text
-        with psycopg.connect(url) as conn:
-            conn.execute("UPDATE documents SET status = 'PARSE_FAILED' WHERE id = %s", (document_id,))
-        result = {"status": "PARSE_FAILED", "error": type(exc).__name__}
+        set_status(stage)
+        result = {"status": stage, "error": type(exc).__name__}
     log.info(json.dumps({"document_id": document_id} | result))
     return True
 
 
 def main():
     url, file_root = os.environ["DATABASE_URL"], os.environ.get("FILE_ROOT", "/data/files")
+    vectors.ensure_collection()  # exits and restarts if Qdrant is not up yet
     with psycopg.connect(url) as conn:  # single worker: requeue work cut off by a restart
         conn.execute("UPDATE documents SET status = 'UPLOADED' WHERE status = 'PARSING'")
     while True:

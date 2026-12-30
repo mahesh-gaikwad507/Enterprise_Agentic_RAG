@@ -26,6 +26,7 @@ GEMINI_API_KEY=not-set
 POSTGRES_PASSWORD=$(& $r)
 APP_DB_PASSWORD=$(& $r)
 WORKER_DB_PASSWORD=$(& $r)
+QDRANT_API_KEY=$(& $r)
 "@ | Set-Content -Encoding ascii "$HOME\rag.env"
 ```
 
@@ -37,6 +38,7 @@ docker compose --env-file "$HOME\rag.env" exec api python /scripts/smoke.py --pr
 docker compose --env-file "$HOME\rag.env" exec api python /scripts/rls_check.py
 docker compose --env-file "$HOME\rag.env" exec api python /scripts/documents_check.py
 docker compose --env-file "$HOME\rag.env" exec worker python /scripts/ingest_check.py
+docker compose --env-file "$HOME\rag.env" exec api python /scripts/search_check.py
 ```
 
 Logs: `docker compose --env-file "$HOME\rag.env" logs --tail 50`

@@ -3,7 +3,14 @@
 Updated: 2026-12-29. Label: prototype / limited pilot.
 
 ## Where to resume
-Phase 2 step 2 (parsing, OCR, chunking) is verified. Next: step 3 (embeddings, Qdrant, keyword search).
+Phase 2 step 3 (embeddings, Qdrant, keyword search) is verified. Next: step 4 (reranking, cited answers, abstention).
+
+## Phase 2 step 3
+| Feature | Level | Evidence |
+|---|---|---|
+| Permission-filtered hybrid search (POST /api/v1/search) | End-to-end tested (permissions; search quality not evaluated) | documents_check.py 10/10, search_check.py 5/5 on the developer machine |
+
+Limits: English only; Qdrant image pinned by tag, not digest.
 
 ## Phase 2 step 2
 | Feature | Level | Evidence |

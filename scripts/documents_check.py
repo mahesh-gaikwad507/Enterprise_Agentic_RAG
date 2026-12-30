@@ -35,6 +35,18 @@ def ids(auth):
     return {d["id"] for d in client.get(f"{API}/documents", headers=auth).json()["documents"]}
 
 
+def wait_until_ready():
+    for _ in range(80):
+        try:
+            if client.get("http://localhost:8000/health/ready").status_code == 200:
+                return
+        except httpx.HTTPError:
+            pass
+        time.sleep(3)
+    sys.exit("FAIL stack is not ready. Run: docker compose ps -a")
+
+
+wait_until_ready()
 hari, alice, gina = sign_in("hari"), sign_in("alice"), sign_in("gina")
 run = uuid.uuid4().hex
 public = upload(hari, "employee", f"Synthetic leave policy {run}")
@@ -57,11 +69,11 @@ def status(document_id):
     return client.get(f"{API}/documents/{document_id}", headers=hari).json()["status"]
 
 
-for _ in range(30):
-    if status(public_id) == status(secret_id) == "CHUNKED":
+for _ in range(60):
+    if status(public_id) == status(secret_id) == "READY":
         break
     time.sleep(2)
-check("worker splits both documents", status(public_id) == status(secret_id) == "CHUNKED")
+check("worker indexes both documents", status(public_id) == status(secret_id) == "READY")
 check("other tenant sees neither", not {public_id, secret_id} & ids(gina))
 check("other tenant cannot open one",
       client.get(f"{API}/documents/{public_id}", headers=gina).status_code == 404)

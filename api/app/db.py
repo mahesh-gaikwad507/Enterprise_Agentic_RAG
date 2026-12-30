@@ -1,4 +1,6 @@
 """Database access as the restricted rag_app role, scoped to one tenant per transaction."""
+import re
+
 import psycopg
 
 
@@ -53,3 +55,32 @@ async def visible_documents(url: str, tenant_id: str, roles: list[str],
             (roles, document_id, document_id))
         names = [column.name for column in cursor.description]
         return [dict(zip(names, row)) for row in await cursor.fetchall()]
+
+
+async def keyword_search(url: str, tenant_id: str, roles: list[str], question: str,
+                         limit: int = 20) -> list[str]:
+    words = re.findall(r"\w+", question)[:40]
+    if not words:
+        return []
+    async with await connect(url) as conn:
+        await conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
+        cursor = await conn.execute(
+            "SELECT c.id::text FROM chunks c, to_tsquery('english', %s) q "
+            "WHERE c.allowed_roles && %s::text[] AND c.search @@ q "
+            "ORDER BY ts_rank(c.search, q) DESC LIMIT %s",
+            (" | ".join(words), roles, limit))
+        return [row[0] for row in await cursor.fetchall()]
+
+
+async def fetch_chunks(url: str, tenant_id: str, roles: list[str], ids: list[str]) -> list[dict]:
+    """Permissions are checked again here, so a stale or wrong vector hit returns nothing."""
+    async with await connect(url) as conn:
+        await conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
+        cursor = await conn.execute(
+            "SELECT c.id::text AS chunk_id, d.id::text AS document_id, d.filename, c.page, "
+            "c.content FROM chunks c JOIN documents d ON d.id = c.document_id "
+            "WHERE c.id = ANY(%s::uuid[]) AND c.allowed_roles && %s::text[] "
+            "AND d.allowed_roles && %s::text[] AND d.status = 'READY'", (ids, roles, roles))
+        names = [column.name for column in cursor.description]
+        found = {row[0]: dict(zip(names, row)) for row in await cursor.fetchall()}
+    return [found[i] for i in ids if i in found]

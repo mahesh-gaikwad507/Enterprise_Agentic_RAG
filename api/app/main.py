@@ -1,4 +1,5 @@
 """Phase 1 API: verified identity, safe errors, gateway pass-through. No RAG yet."""
+import asyncio
 import hashlib
 import json
 import logging
@@ -15,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from pydantic_settings import BaseSettings
 from starlette.exceptions import HTTPException
 
-from app import db, documents, tracing
+from app import db, documents, tracing, vectors
 
 
 class Settings(BaseSettings):
@@ -239,6 +240,25 @@ async def get_document(document_id: uuid.UUID, request: Request,
     if not found:  # same reply for missing and forbidden, so existence is not revealed
         raise ApiError(404, "DOCUMENT_NOT_FOUND", "Document not found.")
     return found[0]
+
+
+@app.post("/api/v1/search")
+async def search(body: ChatRequest, request: Request, user: Principal = Depends(principal)):
+    url = settings.database_url.get_secret_value()
+    try:
+        await db.record_audit(url, user.tenant_id, user.user_id, "search.requested",
+                              request.state.request_id)
+        with tracing.span("retrieval"):
+            vector = await asyncio.to_thread(vectors.embed_query, body.question)
+            semantic = await asyncio.to_thread(vectors.search, vector, user.tenant_id, user.roles)
+            keyword = await db.keyword_search(url, user.tenant_id, user.roles, body.question)
+            ids = vectors.fuse(semantic, keyword)[:8]
+            results = await db.fetch_chunks(url, user.tenant_id, user.roles, ids)
+    except LookupError:
+        raise ApiError(403, "TENANT_CONTEXT_INVALID", "This tenant is not active.")
+    except Exception as exc:
+        raise db_unavailable(request, exc)
+    return {"request_id": request.state.request_id, "results": results}
 
 
 @app.post("/api/v1/chat")
