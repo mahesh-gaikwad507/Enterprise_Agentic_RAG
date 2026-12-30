@@ -3,12 +3,12 @@
 Updated: 2026-12-29. Label: prototype / limited pilot.
 
 ## Where to resume
-Phase 2 step 2 (parsing, OCR, chunking) is written; owner run pending. Next: step 3 (embeddings, Qdrant, keyword search).
+Phase 2 step 2 (parsing, OCR, chunking) is verified. Next: step 3 (embeddings, Qdrant, keyword search).
 
 ## Phase 2 step 2
 | Feature | Level | Evidence |
 |---|---|---|
-| Worker extracts, OCRs and chunks documents | Integration tested in Claude's sandbox; not yet on the developer machine | 41 unit tests, ingest_check.py 3/3 |
+| Worker extracts, OCRs and chunks documents | End-to-end tested | documents_check.py 10/10 and ingest_check.py 3/3 on the developer machine |
 
 Accepted risk: Pillow CVE-2026-137940 (ImageMath, unused), no fixed release on 2026-12-29. Limits: English OCR only, tesseract apt version not pinned, a PDF page with any text layer is not OCR'd.
 
