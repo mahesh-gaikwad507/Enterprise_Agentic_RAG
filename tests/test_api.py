@@ -24,6 +24,19 @@ def fake_keys(monkeypatch):
     monkeypatch.setattr(main, "signing_key", lambda token: KEY.public_key())
 
 
+EVIDENCE = [{"document_id": "d", "chunk_id": "c", "filename": "p.txt", "page": None,
+             "content": "Leave is 24 days."}]
+
+
+@pytest.fixture(autouse=True)
+def evidence(monkeypatch):
+    async def retrieve(*args):
+        return list(EVIDENCE)
+
+    monkeypatch.setattr(main, "retrieve", retrieve)
+    monkeypatch.setattr(main.answering, "select", lambda question, chunks: chunks)
+
+
 @pytest.fixture(autouse=True)
 def audit(monkeypatch):
     events = []
@@ -49,7 +62,7 @@ def fake_gateway(monkeypatch, handler):
 
 
 def ok_reply(request):
-    return httpx.Response(200, json={"choices": [{"message": {"content": "hello"}}]})
+    return httpx.Response(200, json={"choices": [{"message": {"content": "hello [S1]"}}]})
 
 
 def ask(headers, **body):
@@ -106,7 +119,7 @@ def test_body_cannot_set_tenant(monkeypatch):
 
 def test_chat_passes_through_gateway(monkeypatch):
     fake_gateway(monkeypatch, ok_reply)
-    assert ask(token()).json()["answer"] == "hello"
+    assert ask(token()).json()["answer"] == "hello [S1]"
 
 
 def down(request):

@@ -3,14 +3,21 @@
 Updated: 2026-12-29. Label: prototype / limited pilot.
 
 ## Where to resume
-Phase 2 step 3 (embeddings, Qdrant, keyword search) is verified. Next: step 4 (reranking, cited answers, abstention).
+Phase 2 step 4 (reranking, cited answers, abstention) is written; owner run pending. Next: step 5 (update, delete, evaluation).
+
+## Phase 2 step 4
+| Feature | Level | Evidence |
+|---|---|---|
+| Grounded chat with checked citations and abstention | Integration tested in Claude's sandbox with stand-in reranker and model | 55 unit tests, answer_check.py 4/4 |
+
+Reranker: ms-marco-MiniLM-L-6-v2 (smaller than the BGE reranker in the spec, for memory). Threshold RERANK_MIN_SCORE=0 is uncalibrated. Citation checks prove the source was retrieved, not that it supports the statement.
 
 ## Phase 2 step 3
 | Feature | Level | Evidence |
 |---|---|---|
 | Permission-filtered hybrid search (POST /api/v1/search) | End-to-end tested (permissions; search quality not evaluated) | documents_check.py 10/10, search_check.py 5/5 on the developer machine |
 
-Limits: English only; Qdrant image pinned by tag, not digest.
+Limits: English only; Qdrant image pinned by tag, not digest. CI passed with step 3 (owner report).
 
 ## Phase 2 step 2
 | Feature | Level | Evidence |

@@ -30,15 +30,16 @@ QDRANT_API_KEY=$(& $r)
 "@ | Set-Content -Encoding ascii "$HOME\rag.env"
 ```
 
-Start and smoke test. `--provider-down` expects a safe error, because no real key is set.
+Start and test. Without a real Gemini key, run `answer_check.py --provider-down`.
 
 ```powershell
 docker compose --env-file "$HOME\rag.env" up -d --build
-docker compose --env-file "$HOME\rag.env" exec api python /scripts/smoke.py --provider-down
+docker compose --env-file "$HOME\rag.env" exec api python /scripts/smoke.py
 docker compose --env-file "$HOME\rag.env" exec api python /scripts/rls_check.py
 docker compose --env-file "$HOME\rag.env" exec api python /scripts/documents_check.py
 docker compose --env-file "$HOME\rag.env" exec worker python /scripts/ingest_check.py
 docker compose --env-file "$HOME\rag.env" exec api python /scripts/search_check.py
+docker compose --env-file "$HOME\rag.env" exec api python /scripts/answer_check.py
 ```
 
 Logs: `docker compose --env-file "$HOME\rag.env" logs --tail 50`

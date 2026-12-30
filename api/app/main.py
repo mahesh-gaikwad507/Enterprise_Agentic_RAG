@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from pydantic_settings import BaseSettings
 from starlette.exceptions import HTTPException
 
-from app import db, documents, tracing, vectors
+from app import answering, db, documents, tracing, vectors
 
 
 class Settings(BaseSettings):
@@ -242,6 +242,15 @@ async def get_document(document_id: uuid.UUID, request: Request,
     return found[0]
 
 
+async def retrieve(url: str, user: Principal, question: str) -> list[dict]:
+    """Hybrid search limited to what this user may read."""
+    vector = await asyncio.to_thread(vectors.embed_query, question)
+    semantic = await asyncio.to_thread(vectors.search, vector, user.tenant_id, user.roles)
+    keyword = await db.keyword_search(url, user.tenant_id, user.roles, question)
+    ids = vectors.fuse(semantic, keyword)[:8]
+    return await db.fetch_chunks(url, user.tenant_id, user.roles, ids)
+
+
 @app.post("/api/v1/search")
 async def search(body: ChatRequest, request: Request, user: Principal = Depends(principal)):
     url = settings.database_url.get_secret_value()
@@ -249,11 +258,7 @@ async def search(body: ChatRequest, request: Request, user: Principal = Depends(
         await db.record_audit(url, user.tenant_id, user.user_id, "search.requested",
                               request.state.request_id)
         with tracing.span("retrieval"):
-            vector = await asyncio.to_thread(vectors.embed_query, body.question)
-            semantic = await asyncio.to_thread(vectors.search, vector, user.tenant_id, user.roles)
-            keyword = await db.keyword_search(url, user.tenant_id, user.roles, body.question)
-            ids = vectors.fuse(semantic, keyword)[:8]
-            results = await db.fetch_chunks(url, user.tenant_id, user.roles, ids)
+            results = await retrieve(url, user, body.question)
     except LookupError:
         raise ApiError(403, "TENANT_CONTEXT_INVALID", "This tenant is not active.")
     except Exception as exc:
@@ -272,10 +277,20 @@ async def chat(body: ChatRequest, request: Request, user: Principal = Depends(pr
     except Exception as exc:
         log.error(json.dumps({"request_id": request.state.request_id, "error": type(exc).__name__}))
         raise ApiError(503, "INTERNAL_ERROR", "The service is unavailable. Try again later.", True)
+    abstained = {"request_id": request.state.request_id, "status": "abstained",
+                 "answer": answering.NOT_FOUND, "grounded": False, "citations": []}
+    try:
+        with tracing.span("retrieval"):
+            found = await retrieve(settings.database_url.get_secret_value(), user, body.question)
+            evidence = await asyncio.to_thread(answering.select, body.question, found)
+    except Exception as exc:
+        raise db_unavailable(request, exc)
+    if not evidence:  # no model call without evidence
+        return abstained
     payload = {
         "model": settings.model_alias,
         "max_tokens": settings.max_chat_output_tokens,
-        "messages": [{"role": "user", "content": body.question}],
+        "messages": answering.messages(body.question, evidence),
     }
     headers = {"Authorization": f"Bearer {settings.litellm_master_key.get_secret_value()}"}
     unavailable = ApiError(503, "MODEL_PROVIDER_UNAVAILABLE",
@@ -292,5 +307,8 @@ async def chat(body: ChatRequest, request: Request, user: Principal = Depends(pr
         raise unavailable
     if not isinstance(answer, str) or not answer.strip():
         raise unavailable
+    cited = answering.citations(answer, evidence)
+    if cited is None:
+        return abstained
     return {"request_id": request.state.request_id, "status": "completed",
-            "answer": answer, "grounded": False, "citations": []}
+            "answer": answer, "grounded": True, "citations": cited}

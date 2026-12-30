@@ -18,5 +18,6 @@ USER app
 CMD ["python", "-m", "app.worker"]
 
 FROM base AS api
+RUN HF_HUB_OFFLINE=0 python -c "from fastembed.rerank.cross_encoder import TextCrossEncoder; TextCrossEncoder('Xenova/ms-marco-MiniLM-L-6-v2', cache_dir='/opt/models')"
 USER app
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

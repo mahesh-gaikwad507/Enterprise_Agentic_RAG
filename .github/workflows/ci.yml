@@ -40,11 +40,12 @@ jobs:
         run: docker compose --env-file "$RUNNER_TEMP/rag.env" up -d --build
       - name: Smoke and isolation tests
         run: |
-          docker compose --env-file "$RUNNER_TEMP/rag.env" exec -T api python /scripts/smoke.py --provider-down
+          docker compose --env-file "$RUNNER_TEMP/rag.env" exec -T api python /scripts/smoke.py
           docker compose --env-file "$RUNNER_TEMP/rag.env" exec -T api python /scripts/rls_check.py
           docker compose --env-file "$RUNNER_TEMP/rag.env" exec -T api python /scripts/documents_check.py
           docker compose --env-file "$RUNNER_TEMP/rag.env" exec -T worker python /scripts/ingest_check.py
           docker compose --env-file "$RUNNER_TEMP/rag.env" exec -T api python /scripts/search_check.py
+          docker compose --env-file "$RUNNER_TEMP/rag.env" exec -T api python /scripts/answer_check.py --provider-down
       - name: Logs on failure
         if: failure()
         run: docker compose --env-file "$RUNNER_TEMP/rag.env" ps -a
