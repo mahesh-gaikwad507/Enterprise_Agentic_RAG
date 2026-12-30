@@ -19,7 +19,7 @@ jobs:
           "pip install -q --upgrade pip==26.2 &&
           pip install -q -r requirements-dev.txt pip-audit==2.10.1 &&
           PYTHONPATH=api pytest -q -p no:cacheprovider tests &&
-          pip-audit -r api/requirements.txt"
+          pip-audit -r api/requirements-worker.txt --ignore-vuln CVE-2026-137940"
 
   stack:
     needs: checks
@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
       - name: Create throwaway secrets
         run: |
-          for name in KC_BOOTSTRAP_ADMIN_PASSWORD DEMO_USER_PASSWORD POSTGRES_PASSWORD APP_DB_PASSWORD; do
+          for name in KC_BOOTSTRAP_ADMIN_PASSWORD DEMO_USER_PASSWORD POSTGRES_PASSWORD APP_DB_PASSWORD WORKER_DB_PASSWORD; do
             echo "$name=$(openssl rand -hex 16)" >> "$RUNNER_TEMP/rag.env"
           done
           echo "LITELLM_MASTER_KEY=sk-$(openssl rand -hex 16)" >> "$RUNNER_TEMP/rag.env"
@@ -42,6 +42,8 @@ jobs:
         run: |
           docker compose --env-file "$RUNNER_TEMP/rag.env" exec -T api python /scripts/smoke.py --provider-down
           docker compose --env-file "$RUNNER_TEMP/rag.env" exec -T api python /scripts/rls_check.py
+          docker compose --env-file "$RUNNER_TEMP/rag.env" exec -T api python /scripts/documents_check.py
+          docker compose --env-file "$RUNNER_TEMP/rag.env" exec -T worker python /scripts/ingest_check.py
       - name: Logs on failure
         if: failure()
         run: docker compose --env-file "$RUNNER_TEMP/rag.env" ps -a

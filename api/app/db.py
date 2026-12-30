@@ -22,3 +22,34 @@ async def record_audit(url: str, tenant_id: str, actor_id: str, action: str, req
         )
         if cursor.rowcount != 1:
             raise LookupError("tenant is not active")
+
+
+async def insert_document(url: str, tenant_id: str, actor_id: str, request_id: str, doc: dict) -> None:
+    """Document row and audit event are committed together or not at all."""
+    async with await connect(url) as conn:
+        await conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
+        cursor = await conn.execute(
+            "INSERT INTO documents (id, tenant_id, filename, media_type, size_bytes, sha256, "
+            "allowed_roles, uploaded_by) SELECT %s, id, %s, %s, %s, %s, %s, %s "
+            "FROM tenants WHERE status = 'active'",
+            (doc["id"], doc["filename"], doc["media_type"], doc["size_bytes"], doc["sha256"],
+             doc["allowed_roles"], actor_id))
+        if cursor.rowcount != 1:
+            raise LookupError("tenant is not active")
+        await conn.execute(
+            "INSERT INTO audit_events (tenant_id, actor_id, action, request_id) "
+            "VALUES (%s, %s, 'document.uploaded', %s)", (tenant_id, actor_id, request_id))
+
+
+async def visible_documents(url: str, tenant_id: str, roles: list[str],
+                            document_id: str | None = None) -> list[dict]:
+    """Only documents whose allowed roles overlap the caller's. RLS limits the tenant."""
+    async with await connect(url) as conn:
+        await conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
+        cursor = await conn.execute(
+            "SELECT id::text, filename, media_type, size_bytes, allowed_roles, status FROM documents "
+            "WHERE status <> 'DELETED' AND allowed_roles && %s::text[] "
+            "AND (%s::uuid IS NULL OR id = %s::uuid) ORDER BY created_at DESC LIMIT 100",
+            (roles, document_id, document_id))
+        names = [column.name for column in cursor.description]
+        return [dict(zip(names, row)) for row in await cursor.fetchall()]

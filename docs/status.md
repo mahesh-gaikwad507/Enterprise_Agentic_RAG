@@ -3,7 +3,22 @@
 Updated: 2026-12-29. Label: prototype / limited pilot.
 
 ## Where to resume
-Phase 1 is complete for a prototype. Phase 2 has not started. Next: owner reviews the Phase 0 documents, then a Phase 2 plan (including where the web screens fit) is presented for approval.
+Phase 2 step 2 (parsing, OCR, chunking) is written; owner run pending. Next: step 3 (embeddings, Qdrant, keyword search).
+
+## Phase 2 step 2
+| Feature | Level | Evidence |
+|---|---|---|
+| Worker extracts, OCRs and chunks documents | Integration tested in Claude's sandbox; not yet on the developer machine | 41 unit tests, ingest_check.py 3/3 |
+
+Accepted risk: Pillow CVE-2026-137940 (ImageMath, unused), no fixed release on 2026-12-29. Limits: English OCR only, tesseract apt version not pinned, a PDF page with any text layer is not OCR'd.
+
+## Phase 2 step 1
+| Feature | Level | Evidence |
+|---|---|---|
+| Upload, list and read document metadata with tenant and role checks | Integration tested in Claude's sandbox (PostgreSQL 16, stand-in sign-in) | 35 unit tests, documents_check.py 9/9 |
+| Same on the real stack | End-to-end tested | documents_check.py 9/9 on the developer machine |
+
+Limits: no malware scan, files are not encrypted, no delete, no collections, no rate limit on uploads.
 
 ## Phase 0
 Scope, threat model, decisions and evaluation plan are written (10 sample cases, not reviewed).

@@ -1,4 +1,5 @@
 """Phase 1 API: verified identity, safe errors, gateway pass-through. No RAG yet."""
+import hashlib
 import json
 import logging
 import time
@@ -6,6 +7,7 @@ import uuid
 
 import httpx
 import jwt
+import psycopg
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -13,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from pydantic_settings import BaseSettings
 from starlette.exceptions import HTTPException
 
-from app import db, tracing
+from app import db, documents, tracing
 
 
 class Settings(BaseSettings):
@@ -27,6 +29,8 @@ class Settings(BaseSettings):
     max_chat_input_chars: int = 4000
     max_chat_output_tokens: int = 512
     database_url: SecretStr = SecretStr("")
+    file_root: str = "/data/files"
+    max_upload_bytes: int = 20 * 1024 * 1024
 
 
 settings = Settings()
@@ -164,6 +168,77 @@ async def ready():
 @app.get("/api/v1/me")
 async def me(user: Principal = Depends(principal)):
     return user
+
+
+def db_unavailable(request: Request, exc: Exception) -> ApiError:
+    log.error(json.dumps({"request_id": request.state.request_id, "error": type(exc).__name__}))
+    return ApiError(503, "INTERNAL_ERROR", "The service is unavailable. Try again later.", True)
+
+
+@app.post("/api/v1/documents", status_code=201)
+async def upload(request: Request, user: Principal = Depends(principal)):
+    # The body is read only after the caller is authenticated and allowed to upload.
+    if not documents.UPLOAD_ROLES & set(user.roles):
+        raise ApiError(403, "PERMISSION_DENIED", "You cannot upload documents.")
+    bad = ApiError(422, "VALIDATION_ERROR", "Send one PDF, DOCX, TXT or MD file and its access level.")
+    too_large = ApiError(413, "VALIDATION_ERROR", "The file is too large.")
+    length = request.headers.get("content-length", "")
+    if not length.isdigit():
+        raise bad
+    if int(length) > settings.max_upload_bytes + 64 * 1024:
+        raise too_large
+    async with request.form(max_files=1, max_fields=1) as form:
+        file, access = form.get("file"), form.get("access")
+        if not hasattr(file, "read") or access not in documents.ACCESS_ROLES:
+            raise bad
+        if access == "hr_admin" and "hr_admin" not in user.roles:
+            raise ApiError(403, "PERMISSION_DENIED", "You cannot upload HR-restricted documents.")
+        data = await file.read(settings.max_upload_bytes + 1)
+        name = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1][:200]
+    if len(data) > settings.max_upload_bytes:
+        raise too_large
+    kind = documents.media_type(name, data)
+    if kind is None or not name.isprintable():
+        raise bad
+    doc = {"id": str(uuid.uuid4()), "filename": name, "media_type": kind,
+           "size_bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+           "allowed_roles": ["hr_admin"] if access == "hr_admin" else ["employee", "hr_admin"]}
+    path = None
+    try:
+        path = documents.save(settings.file_root, user.tenant_id, doc["id"], data)
+        await db.insert_document(settings.database_url.get_secret_value(), user.tenant_id,
+                                 user.user_id, request.state.request_id, doc)
+    except Exception as exc:
+        if path:
+            path.unlink(missing_ok=True)
+        if isinstance(exc, psycopg.errors.UniqueViolation):
+            raise ApiError(409, "VALIDATION_ERROR", "This file is already uploaded.")
+        if isinstance(exc, LookupError):
+            raise ApiError(403, "TENANT_CONTEXT_INVALID", "This tenant is not active.")
+        raise db_unavailable(request, exc)
+    return {"id": doc["id"], "filename": name, "status": "UPLOADED"}
+
+
+async def visible(request: Request, user: Principal, document_id: str | None = None):
+    try:
+        return await db.visible_documents(settings.database_url.get_secret_value(),
+                                          user.tenant_id, user.roles, document_id)
+    except Exception as exc:
+        raise db_unavailable(request, exc)
+
+
+@app.get("/api/v1/documents")
+async def list_documents(request: Request, user: Principal = Depends(principal)):
+    return {"documents": await visible(request, user)}
+
+
+@app.get("/api/v1/documents/{document_id}")
+async def get_document(document_id: uuid.UUID, request: Request,
+                       user: Principal = Depends(principal)):
+    found = await visible(request, user, str(document_id))
+    if not found:  # same reply for missing and forbidden, so existence is not revealed
+        raise ApiError(404, "DOCUMENT_NOT_FOUND", "Document not found.")
+    return found[0]
 
 
 @app.post("/api/v1/chat")

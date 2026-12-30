@@ -19,6 +19,13 @@ Defaults accepted on 2026-12-29 when the build-from-scratch plan was approved. C
 | External tools | To decide before Phase 3 | Open |
 | Project location | OneDrive Desktop for now | Open (threat T15) |
 
+## Phase 2 (approved by the owner, 2026-12-29)
+- Embeddings: bge-small-en-v1.5 on CPU. Vector store: Qdrant. Keyword search: PostgreSQL full-text.
+- Lighter PDF and Word readers with Tesseract instead of Docling (less memory; weaker on complex tables).
+- Deviations: unencrypted local file volume, no malware scanning yet, access roles stored on each document (collections deferred).
+- A plain web chat page is added; Next.js later.
+- Phase 0 documents accepted with this approval.
+
 ## Proposed interpretations and deviations
 1. Abstention returns HTTP 200 with status `abstained`, not the error envelope.
 2. Tracing starts with OpenTelemetry and console logs. Langfuse is deferred.

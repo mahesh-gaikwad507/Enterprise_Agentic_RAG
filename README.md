@@ -25,6 +25,7 @@ DEMO_USER_PASSWORD=$(& $r)
 GEMINI_API_KEY=not-set
 POSTGRES_PASSWORD=$(& $r)
 APP_DB_PASSWORD=$(& $r)
+WORKER_DB_PASSWORD=$(& $r)
 "@ | Set-Content -Encoding ascii "$HOME\rag.env"
 ```
 
@@ -34,6 +35,8 @@ Start and smoke test. `--provider-down` expects a safe error, because no real ke
 docker compose --env-file "$HOME\rag.env" up -d --build
 docker compose --env-file "$HOME\rag.env" exec api python /scripts/smoke.py --provider-down
 docker compose --env-file "$HOME\rag.env" exec api python /scripts/rls_check.py
+docker compose --env-file "$HOME\rag.env" exec api python /scripts/documents_check.py
+docker compose --env-file "$HOME\rag.env" exec worker python /scripts/ingest_check.py
 ```
 
 Logs: `docker compose --env-file "$HOME\rag.env" logs --tail 50`

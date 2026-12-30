@@ -8,6 +8,7 @@ services:
       POSTGRES_DB: rag
     volumes:
       - pgdata:/var/lib/postgresql
+    networks: [default, ingest]
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "rag"]
       interval: 3s
@@ -15,11 +16,14 @@ services:
     # no ports: the database stays private
 
   migrate:
-    build: ./api
+    build:
+      context: ./api
+      target: api
     command: ["alembic", "upgrade", "head"]
     environment:
       MIGRATION_DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD}@postgres:5432/rag
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set it in your env file}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?set it in your env file}
     depends_on:
       postgres:
         condition: service_healthy
@@ -49,14 +53,34 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
 
+  worker:
+    build:
+      context: ./api
+      target: worker
+    environment:
+      DATABASE_URL: postgresql://rag_worker:${WORKER_DB_PASSWORD}@postgres:5432/rag
+      PYTHONPATH: /srv
+    volumes:
+      - files:/data/files:ro
+      - ./scripts:/scripts:ro
+    networks: [ingest] # parses untrusted files: database only, no internet
+    mem_limit: 1g
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   api:
-    build: ./api
+    build:
+      context: ./api
+      target: api
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
       DATABASE_URL: postgresql://rag_app:${APP_DB_PASSWORD}@postgres:5432/rag
       DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD} # development smoke test only
     volumes:
       - ./scripts:/scripts:ro
+      - files:/data/files
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -69,3 +93,9 @@ services:
 
 volumes:
   pgdata:
+  files:
+
+networks:
+  default:
+  ingest:
+    internal: true
