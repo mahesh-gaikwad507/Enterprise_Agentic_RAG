@@ -3,8 +3,8 @@
 Updated: 2026-12-29. Label: prototype / limited pilot.
 
 ## Where to resume
-Document deletion (DELETE /api/v1/documents/{id}) is written: 59 unit tests and documents_check.py 14/14 in Claude's sandbox with stand-ins. Not yet run on the developer machine.
-Remaining in Phase 2: (a) owner runs documents_check.py, commits and checks CI; (b) evaluation of about 40 questions with owner-reviewed answers, run on a clean data set because test files from earlier checks are still stored; (c) chat web page. Replacing a document is delete plus upload; there is no version history.
+Document deletion (DELETE /api/v1/documents/{id}) is written and CI passed (owner report). In Claude's sandbox: 59 unit tests, documents_check.py 14/14. Developer machine output not seen.
+Remaining in Phase 2: (a) commit this status note; (b) evaluation of about 40 questions with owner-reviewed answers, run on a clean data set because test files from earlier checks are still stored; (c) chat web page. Replacing a document is delete plus upload; there is no version history.
 
 ## Earlier note
 Phase 2 step 4 (reranking, cited answers, abstention) is verified locally and in CI. Next: step 5 (update, delete, evaluation).
