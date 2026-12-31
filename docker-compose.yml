@@ -89,6 +89,7 @@ services:
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
       QDRANT_API_KEY: ${QDRANT_API_KEY}
+      RERANK_MIN_SCORE: "-5" # chosen from the 40-case evaluation, see docs/status.md
       DATABASE_URL: postgresql://rag_app:${APP_DB_PASSWORD}@postgres:5432/rag
       DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD} # development smoke test only
     volumes:

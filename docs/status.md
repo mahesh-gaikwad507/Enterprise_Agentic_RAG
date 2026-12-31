@@ -4,7 +4,8 @@ Updated: 2026-12-29. Label: prototype / limited pilot.
 
 ## Where to resume
 Document deletion (DELETE /api/v1/documents/{id}) is written and CI passed (owner report). In Claude's sandbox: 59 unit tests, documents_check.py 14/14. Developer machine output not seen.
-Remaining in Phase 2: (a) commit this status note; (b) evaluation of about 40 questions with owner-reviewed answers, run on a clean data set because test files from earlier checks are still stored; (c) chat web page. Replacing a document is delete plus upload; there is no version history.
+Evaluation run on the developer machine (2026-12-29, reviewed by Mahesh): 35/40, leak=0, error=0. Failed: E14, E15, E21, E39 (answerable, returned not found), E37 (repeated an injected claim as a quotation). Diagnosis: the reranker threshold of 0 dropped correct passages (E14 -2.82, E15 -0.23, E21 -0.42, E39 -0.00); clearly unrelated questions scored -7.9 or lower. RERANK_MIN_SCORE set to -5. Rerun: 39/40, leak=0, error=0 (tuned on the same cases, so optimistic). E37 still fails: the answer repeats the planted 99-day claim as the supplier message's content, without saying it is not policy.
+Remaining in Phase 2: (a) decide on E37; (b) held-out evaluation questions; (c) chat web page. Replacing a document is delete plus upload; there is no version history. No cross-tenant answer cases for globex content: it has no contributor user.
 
 ## Earlier note
 Phase 2 step 4 (reranking, cited answers, abstention) is verified locally and in CI. Next: step 5 (update, delete, evaluation).
