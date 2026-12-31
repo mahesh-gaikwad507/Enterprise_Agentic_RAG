@@ -242,6 +242,31 @@ async def get_document(document_id: uuid.UUID, request: Request,
     return found[0]
 
 
+@app.delete("/api/v1/documents/{document_id}")
+async def delete_document(document_id: uuid.UUID, request: Request,
+                          user: Principal = Depends(principal)):
+    if not documents.UPLOAD_ROLES & set(user.roles):
+        raise ApiError(403, "PERMISSION_DENIED", "You cannot delete documents.")
+    try:
+        result = await db.delete_document(
+            settings.database_url.get_secret_value(), user.tenant_id, user.user_id,
+            request.state.request_id, user.roles, str(document_id))
+    except Exception as exc:
+        raise db_unavailable(request, exc)
+    if result == "missing":
+        raise ApiError(404, "DOCUMENT_NOT_FOUND", "Document not found.")
+    if result == "busy":
+        raise ApiError(409, "VALIDATION_ERROR", "The document is being processed. Try again.", True)
+    # The database no longer returns it. Cleaning the vector store and file must not undo that.
+    try:
+        await asyncio.to_thread(vectors.replace_document, str(document_id), [])
+        (documents.Path(settings.file_root) / user.tenant_id / str(document_id)).unlink(missing_ok=True)
+    except Exception as exc:
+        log.error(json.dumps({"request_id": request.state.request_id,
+                              "cleanup_error": type(exc).__name__}))
+    return {"id": str(document_id), "status": "DELETED"}
+
+
 async def retrieve(url: str, user: Principal, question: str) -> list[dict]:
     """Hybrid search limited to what this user may read."""
     vector = await asyncio.to_thread(vectors.embed_query, question)

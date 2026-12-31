@@ -57,6 +57,26 @@ async def visible_documents(url: str, tenant_id: str, roles: list[str],
         return [dict(zip(names, row)) for row in await cursor.fetchall()]
 
 
+async def delete_document(url: str, tenant_id: str, actor_id: str, request_id: str,
+                          roles: list[str], document_id: str) -> str:
+    """Returns 'deleted', 'missing' or 'busy'. Status, chunks and audit commit together."""
+    async with await connect(url) as conn:
+        await conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
+        visible = ("id = %s AND status <> 'DELETED' AND allowed_roles && %s::text[]")
+        cursor = await conn.execute(
+            f"UPDATE documents SET status = 'DELETED' WHERE {visible} AND status <> 'PARSING'",
+            (document_id, roles))
+        if cursor.rowcount != 1:
+            cursor = await conn.execute(
+                f"SELECT 1 FROM documents WHERE {visible}", (document_id, roles))
+            return "busy" if await cursor.fetchone() else "missing"
+        await conn.execute("DELETE FROM chunks WHERE document_id = %s", (document_id,))
+        await conn.execute(
+            "INSERT INTO audit_events (tenant_id, actor_id, action, request_id) "
+            "VALUES (%s, %s, 'document.deleted', %s)", (tenant_id, actor_id, request_id))
+    return "deleted"
+
+
 async def keyword_search(url: str, tenant_id: str, roles: list[str], question: str,
                          limit: int = 20) -> list[str]:
     words = re.findall(r"\w+", question)[:40]

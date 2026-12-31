@@ -77,4 +77,14 @@ check("worker indexes both documents", status(public_id) == status(secret_id) ==
 check("other tenant sees neither", not {public_id, secret_id} & ids(gina))
 check("other tenant cannot open one",
       client.get(f"{API}/documents/{public_id}", headers=gina).status_code == 404)
+def remove(auth, document_id):
+    return client.delete(f"{API}/documents/{document_id}", headers=auth).status_code
+
+
+check("employee cannot delete", remove(alice, public_id) == 403)
+check("HR admin can delete", remove(hari, public_id) == 200)
+check("deleted document is gone",
+      client.get(f"{API}/documents/{public_id}", headers=alice).status_code == 404)
+check("same file can be uploaded again",
+      upload(hari, "employee", f"Synthetic leave policy {run}").status_code == 201)
 sys.exit(1 if failed else 0)

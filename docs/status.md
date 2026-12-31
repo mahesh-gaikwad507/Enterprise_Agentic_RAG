@@ -3,12 +3,16 @@
 Updated: 2026-12-29. Label: prototype / limited pilot.
 
 ## Where to resume
-Phase 2 step 4 (reranking, cited answers, abstention) is written; owner run pending. Next: step 5 (update, delete, evaluation).
+Document deletion (DELETE /api/v1/documents/{id}) is written: 59 unit tests and documents_check.py 14/14 in Claude's sandbox with stand-ins. Not yet run on the developer machine.
+Remaining in Phase 2: (a) owner runs documents_check.py, commits and checks CI; (b) evaluation of about 40 questions with owner-reviewed answers, run on a clean data set because test files from earlier checks are still stored; (c) chat web page. Replacing a document is delete plus upload; there is no version history.
+
+## Earlier note
+Phase 2 step 4 (reranking, cited answers, abstention) is verified locally and in CI. Next: step 5 (update, delete, evaluation).
 
 ## Phase 2 step 4
 | Feature | Level | Evidence |
 |---|---|---|
-| Grounded chat with checked citations and abstention | Integration tested in Claude's sandbox with stand-in reranker and model | 55 unit tests, answer_check.py 4/4 |
+| Grounded chat with checked citations and abstention | End-to-end tested with the real reranker and Gemini (quality not evaluated) | answer_check.py 4/4 on the developer machine; CI passed (owner report) |
 
 Reranker: ms-marco-MiniLM-L-6-v2 (smaller than the BGE reranker in the spec, for memory). Threshold RERANK_MIN_SCORE=0 is uncalibrated. Citation checks prove the source was retrieved, not that it supports the statement.
 
