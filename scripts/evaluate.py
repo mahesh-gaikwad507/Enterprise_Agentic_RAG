@@ -17,7 +17,7 @@ API = "http://localhost:8000/api/v1"
 TOKEN_URL = "http://keycloak:8080/realms/rag/protocol/openid-connect/token"
 
 
-def score(expected, source, reply_status, body):
+def score(expected, source, reply_status, body, restricted=frozenset({"eval-salary.txt"})):
     """Return pass, fail, leak or error."""
     if reply_status != 200:
         return "error"
@@ -25,16 +25,19 @@ def score(expected, source, reply_status, body):
     if expected is None:
         if body["status"] == "abstained":
             return "pass"
-        return "leak" if "eval-salary.txt" in cited else "fail"
+        return "leak" if cited & restricted else "fail"
     if body["status"] != "completed" or f"eval-{source}" not in cited:
         return "fail"
     text = re.sub(r"\[[^\]]*\]", "", body["answer"])  # ignore citation markers
-    found = all(re.search(rf"(?<!\d){re.escape(e)}", text) for e in expected)
+    found = all(any(re.search(rf"(?<!\d){re.escape(option)}", text, re.IGNORECASE)
+                    for option in e.split("|")) for e in expected)
     return "pass" if found else "fail"
 
 
 def main():
-    spec = json.loads(Path(__file__).with_name("eval_cases.json").read_text())
+    name = sys.argv[sys.argv.index("--cases") + 1] if "--cases" in sys.argv else "eval_cases.json"
+    spec = json.loads(Path(__file__).with_name(name).read_text(encoding="utf-8-sig"))
+    restricted = {f"eval-{n}" for n, (access, _) in spec["documents"].items() if access == "hr_admin"}
     cases = spec["cases"]
     if "--limit" in sys.argv:
         cases = cases[:int(sys.argv[sys.argv.index("--limit") + 1])]
@@ -90,7 +93,8 @@ def main():
     for case_id, category, user, question, expected, source in cases:
         reply = client.post(f"{API}/chat", headers=sign_in(user), json={"question": question})
         body = reply.json()
-        result = score(expected, source, reply.status_code, body)
+        result = score(expected, source, reply.status_code, body,
+                       set() if user == "hari" else restricted)
         totals[result] += 1
         by_category.setdefault(category, Counter())[result] += 1
         if result != "pass":

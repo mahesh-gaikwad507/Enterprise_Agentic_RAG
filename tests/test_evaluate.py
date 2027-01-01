@@ -20,6 +20,17 @@ def test_scoring():
     assert score(None, None, 503, {}) == "error"
 
 
+def test_alternative_wordings():
+    reply = body("completed", "Double, that is Twice the rate [S1]", "eval-a.md")
+    assert score(["2 times|twice"], "a.md", 200, reply) == "pass"
+
+
+def test_holdout_cases_are_well_formed():
+    spec = json.loads((SCRIPTS / "eval_holdout.json").read_text())
+    assert len({c[0] for c in spec["cases"]}) == len(spec["cases"]) == 24
+    assert all(c[5] is None or c[5] in spec["documents"] for c in spec["cases"])
+
+
 def test_cases_are_well_formed():
     spec = json.loads((SCRIPTS / "eval_cases.json").read_text())
     assert len({c[0] for c in spec["cases"]}) == len(spec["cases"]) == 40
