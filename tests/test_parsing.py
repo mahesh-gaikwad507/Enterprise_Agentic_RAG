@@ -17,6 +17,32 @@ def test_chunks_overlap_and_keep_page():
     assert chunks[-1][1].endswith("word599")
 
 
+def test_each_chunk_keeps_its_headings():
+    text = "# Leave\n## Sick\n10 days.\n## Parental\n16 weeks."
+    assert [c for _, c in parsing.chunk([(None, text)])] == [
+        "Leave > Sick\n10 days.", "Leave > Parental\n16 weeks."]
+
+
+def test_split_table_repeats_its_header():
+    rows = ["Grade | Pay"] + [f"L{i} | {i} units" for i in range(200)]
+    chunks = [c for _, c in parsing.chunk([(None, "\n".join(rows))], size=200)]
+    assert len(chunks) > 1 and all(c.startswith("Grade | Pay") for c in chunks)
+    assert all(any(row in c for c in chunks) for row in rows)
+
+
+def test_heading_without_body_is_kept():
+    assert parsing.chunk([(None, "# Only a title")]) == [(None, "Only a title")]
+
+
+def test_docx_headings_become_context():
+    document = docx.Document()
+    document.add_heading("Leave", level=1)
+    document.add_paragraph("24 days.")
+    buffer = io.BytesIO()
+    document.save(buffer)
+    assert parsing.chunk(parsing.extract(DOCX, buffer.getvalue())) == [(None, "Leave\n24 days.")]
+
+
 def test_pages_are_never_mixed():
     assert parsing.chunk([(1, "one"), (2, "two")]) == [(1, "one"), (2, "two")]
 

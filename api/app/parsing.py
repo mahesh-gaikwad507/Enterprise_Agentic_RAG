@@ -1,5 +1,6 @@
 """Text extraction and chunking. Input files are untrusted."""
 import io
+import re
 
 import docx
 import pypdfium2 as pdfium
@@ -10,6 +11,7 @@ MAX_PAGES = 100
 MAX_CHARS = 2_000_000
 OCR_DPI = 200
 MAX_PIXELS = 25_000_000
+HEADING = re.compile(r"(#{1,6})\s+(.+)")
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 
 
@@ -56,25 +58,89 @@ def _docx(data: bytes) -> str:
         if hasattr(block, "rows"):
             lines += [" | ".join(cell.text for cell in row.cells) for row in block.rows]
         else:
-            lines.append(block.text)
+            style = block.style.name if block.style else ""
+            level = style.removeprefix("Heading ")
+            if style != level and level.isdigit() and block.text.strip():
+                lines.append("#" * min(int(level), 6) + " " + block.text)
+            else:
+                lines.append(block.text)
     return "\n".join(lines)
 
 
 def chunk(pages, size: int = 1000, overlap: int = 150) -> list[tuple[int | None, str]]:
-    """Split each page on a line or word boundary, so a chunk never spans two pages."""
+    """Split by heading, then by line. Each piece carries its headings, and a split table
+    repeats its header row. A chunk never spans two pages."""
     chunks = []
     for page, text in pages:
-        start = 0
-        while start < len(text):
-            end = min(start + size, len(text))
-            if end < len(text):
-                cut = max(text.rfind("\n", start, end), text.rfind(" ", start, end))
-                if cut > start + size // 2:
-                    end = cut
-            piece = text[start:end].strip()
-            if piece:
-                chunks.append((page, piece))
-            if end >= len(text):
-                break
-            start = end - overlap
+        for title, lines in _sections(text):
+            body = _pack(lines, size - len(title) - 1, overlap) if lines else [""]
+            chunks += [(page, f"{title}\n{piece}".strip()) for piece in body]
     return chunks
+
+
+def _sections(text: str):
+    """Yield (heading path, lines). Headings are Markdown style: '# Title'."""
+    path: dict[int, str] = {}
+    lines: list[str] = []
+    pending = False  # a heading that no section has shown yet
+
+    def title():
+        return " > ".join(path[level] for level in sorted(path))[:200]
+
+    for line in (raw.strip() for raw in text.splitlines()):
+        if not line:
+            continue
+        match = HEADING.match(line)
+        if not match:
+            lines.append(line)
+            continue
+        level = len(match[1])
+        if lines or (pending and level <= max(path)):
+            yield title(), lines
+        path = {k: v for k, v in path.items() if k < level} | {level: match[2]}
+        lines, pending = [], True
+    if lines or pending:
+        yield title(), lines
+
+
+def _pack(lines: list[str], size: int, overlap: int) -> list[str]:
+    pieces: list[str] = []
+    current: list[str] = []
+    header = None  # first row of the table being read
+
+    for line in lines:
+        is_row = " | " in line
+        header = (header or line) if is_row else None
+        if current and len("\n".join(current + [line])) > size:
+            pieces.append("\n".join(current))
+            last = current[-1]
+            if is_row and header != line:
+                current = [header]
+            else:
+                current = [last] if len(last) <= overlap else []
+            if len("\n".join(current + [line])) > size:
+                current = []
+        if len(line) > size:
+            if current:
+                pieces.append("\n".join(current))
+                current = []
+            pieces += _split_long(line, size, overlap)
+        else:
+            current.append(line)
+    if current:
+        pieces.append("\n".join(current))
+    return pieces
+
+
+def _split_long(text: str, size: int, overlap: int) -> list[str]:
+    pieces, start = [], 0
+    while True:
+        end = min(start + size, len(text))
+        if end < len(text):
+            cut = text.rfind(" ", start, end)
+            if cut > start + size // 2:
+                end = cut
+        pieces.append(text[start:end].strip())
+        if end >= len(text):
+            return pieces
+        start = end - overlap

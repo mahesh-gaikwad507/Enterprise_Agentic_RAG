@@ -27,6 +27,8 @@ Defaults accepted on 2026-12-29 when the build-from-scratch plan was approved. C
 - Phase 0 documents accepted with this approval.
 
 ## Proposed interpretations and deviations
+
+**Memory (owner, 2026-12-29):** do not add memory-heavy services. Malware scanning (for example ClamAV) is postponed and remains a known gap.
 1. Abstention returns HTTP 200 with status `abstained`, not the error envelope.
 2. Tracing starts with OpenTelemetry and console logs. Langfuse is deferred.
 3. Phase 0 defines evaluation categories and sample cases only, not all 200+. About 40 reviewed cases are used for the Phase 2 gates, and 220 are reached by Phase 5.
