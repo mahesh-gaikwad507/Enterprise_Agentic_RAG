@@ -178,6 +178,24 @@ def db_unavailable(request: Request, exc: Exception) -> ApiError:
 
 @app.post("/api/v1/documents", status_code=201)
 async def upload(request: Request, user: Principal = Depends(principal)):
+    return await store(request, user)
+
+
+@app.put("/api/v1/documents/{document_id}", status_code=202)
+async def replace(document_id: uuid.UUID, request: Request,
+                  user: Principal = Depends(principal)):
+    """The old version stays searchable until the worker has indexed the new one."""
+    if not documents.UPLOAD_ROLES & set(user.roles):
+        raise ApiError(403, "PERMISSION_DENIED", "You cannot replace documents.")
+    found = await visible(request, user, str(document_id))
+    if not found:
+        raise ApiError(404, "DOCUMENT_NOT_FOUND", "Document not found.")
+    if found[0]["status"] != "READY":
+        raise ApiError(409, "VALIDATION_ERROR", "Only a ready document can be replaced.", True)
+    return await store(request, user, found[0])
+
+
+async def store(request: Request, user: Principal, old: dict | None = None):
     # The body is read only after the caller is authenticated and allowed to upload.
     if not documents.UPLOAD_ROLES & set(user.roles):
         raise ApiError(403, "PERMISSION_DENIED", "You cannot upload documents.")
@@ -190,6 +208,10 @@ async def upload(request: Request, user: Principal = Depends(principal)):
         raise too_large
     async with request.form(max_files=1, max_fields=1) as form:
         file, access = form.get("file"), form.get("access")
+        if old:  # a replacement keeps the access level of the document it replaces
+            if access is not None:
+                raise bad
+            access = "employee" if "employee" in old["allowed_roles"] else "hr_admin"
         if not hasattr(file, "read") or access not in documents.ACCESS_ROLES:
             raise bad
         if access == "hr_admin" and "hr_admin" not in user.roles:
@@ -204,6 +226,8 @@ async def upload(request: Request, user: Principal = Depends(principal)):
     doc = {"id": str(uuid.uuid4()), "filename": name, "media_type": kind,
            "size_bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
            "allowed_roles": ["hr_admin"] if access == "hr_admin" else ["employee", "hr_admin"]}
+    if old:
+        doc["replaces_id"] = old["id"]
     path = None
     try:
         path = documents.save(settings.file_root, user.tenant_id, doc["id"], data)
@@ -213,7 +237,7 @@ async def upload(request: Request, user: Principal = Depends(principal)):
         if path:
             path.unlink(missing_ok=True)
         if isinstance(exc, psycopg.errors.UniqueViolation):
-            raise ApiError(409, "VALIDATION_ERROR", "This file is already uploaded.")
+            raise ApiError(409, "VALIDATION_ERROR", "This file is already uploaded, or a replacement is in progress.")
         if isinstance(exc, LookupError):
             raise ApiError(403, "TENANT_CONTEXT_INVALID", "This tenant is not active.")
         raise db_unavailable(request, exc)

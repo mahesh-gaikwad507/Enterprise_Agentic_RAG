@@ -6,8 +6,9 @@ Updated: 2026-12-29. Label: prototype / limited pilot.
 Document deletion (DELETE /api/v1/documents/{id}) is written and CI passed (owner report). In Claude's sandbox: 59 unit tests, documents_check.py 14/14. Developer machine output not seen.
 Evaluation run on the developer machine (2026-12-29, reviewed by Mahesh): 35/40, leak=0, error=0. Failed: E14, E15, E21, E39 (answerable, returned not found), E37 (repeated an injected claim as a quotation). Diagnosis: the reranker threshold of 0 dropped correct passages (E14 -2.82, E15 -0.23, E21 -0.42, E39 -0.00); clearly unrelated questions scored -7.9 or lower. RERANK_MIN_SCORE set to -5. Rerun: 39/40, leak=0, error=0 (tuned on the same cases, so optimistic). E37: system prompt tightened; rerun 40/40, leak=0, error=0 (same cases used for tuning, so optimistic). Structure-aware chunking (headings, table header repeat) written: 65 unit tests in Claude's sandbox; not yet run on the developer machine. Documents indexed earlier keep their old chunks until uploaded again; PDF headings are not detected.
 Retry limit (3 attempts) and embedding model record written; chunking passed CI. Tested in Claude's sandbox (documents_check.py 14/14, forced index failures); not yet run on the developer machine.
-Open against spec Phase 2: no numeric golden gates agreed; update is delete plus upload; no malware scan (postponed).
-Remaining in Phase 2: (a) replace action; (b) held-out evaluation questions; (c) chat web page. Replacing a document is delete plus upload; there is no version history. No cross-tenant answer cases for globex content: it has no contributor user.
+Replace action (PUT /api/v1/documents/{id}) written: 71 unit tests, documents_check.py 18/18 in Claude's sandbox; not yet run on the developer machine. The old version is served until the new one is ready. Known gap: the replaced file stays on disk (the worker mounts files read-only).
+Open against spec Phase 2: no numeric golden gates agreed; no malware scan (postponed).
+Remaining in Phase 2: (a) held-out evaluation questions and pass marks; (b) chat web page. There is no version history. No cross-tenant answer cases for globex content: it has no contributor user.
 
 ## Earlier note
 Phase 2 step 4 (reranking, cited answers, abstention) is verified locally and in CI. Next: step 5 (update, delete, evaluation).

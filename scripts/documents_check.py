@@ -87,4 +87,20 @@ check("deleted document is gone",
       client.get(f"{API}/documents/{public_id}", headers=alice).status_code == 404)
 check("same file can be uploaded again",
       upload(hari, "employee", f"Synthetic leave policy {run}").status_code == 201)
+def replace(auth, document_id, text):
+    return client.put(f"{API}/documents/{document_id}", headers=auth,
+                      files={"file": ("new.txt", text.encode())})
+
+
+check("employee cannot replace", replace(alice, secret_id, "x " + run).status_code == 403)
+newer = replace(hari, secret_id, f"Synthetic salary bands, version 2 {run}")
+check("HR admin can replace", newer.status_code == 202)
+new_id = newer.json().get("id", secret_id)
+for _ in range(30):
+    if status(new_id) == "READY":
+        break
+    time.sleep(2)
+check("old version is retired once the new one is ready", new_id != secret_id
+      and client.get(f"{API}/documents/{secret_id}", headers=hari).status_code == 404)
+check("replacement keeps the HR-only access", new_id in ids(hari) and new_id not in ids(alice))
 sys.exit(1 if failed else 0)

@@ -23,10 +23,10 @@ def process_one(url: str, file_root: str) -> bool:
             "UPDATE documents SET status = 'PARSING', attempts = attempts + 1 WHERE id = ("
             "SELECT id FROM documents WHERE status = 'UPLOADED' ORDER BY created_at "
             "FOR UPDATE SKIP LOCKED LIMIT 1) "
-            "RETURNING id::text, tenant_id::text, media_type, allowed_roles, attempts").fetchone()
+            "RETURNING id::text, tenant_id::text, media_type, allowed_roles, attempts, replaces_id::text").fetchone()
     if not row:
         return False
-    document_id, tenant_id, media_type, roles, attempts = row
+    document_id, tenant_id, media_type, roles, attempts, replaces_id = row
 
     def set_status(status):
         with psycopg.connect(url) as conn:
@@ -51,10 +51,19 @@ def process_one(url: str, file_root: str) -> bool:
             {"id": i, "vector": v,
              "payload": {"tenant_id": tenant_id, "document_id": document_id, "allowed_roles": roles}}
             for i, v in zip(ids, embeddings)])
-        with psycopg.connect(url) as conn:
+        with psycopg.connect(url) as conn:  # the switch to a new version is one transaction
+            conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
             conn.execute("UPDATE documents SET status = 'READY', embedding_model = %s WHERE id = %s",
                          (vectors.MODEL, document_id))
+            if replaces_id:
+                conn.execute("UPDATE documents SET status = 'DELETED' WHERE id = %s", (replaces_id,))
+                conn.execute("DELETE FROM chunks WHERE document_id = %s", (replaces_id,))
         result = {"status": "READY", "chunks": len(chunks)}
+        if replaces_id:  # search already ignores the old version; this only tidies up
+            try:
+                vectors.replace_document(replaces_id, [])
+            except Exception as exc:
+                result["cleanup_error"] = type(exc).__name__
     except httpx.TransportError as exc:  # Qdrant not reachable: try again later
         status = "UPLOADED" if attempts < MAX_ATTEMPTS else "INDEX_FAILED"
         set_status(status)

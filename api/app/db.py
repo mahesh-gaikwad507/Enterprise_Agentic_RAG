@@ -32,15 +32,16 @@ async def insert_document(url: str, tenant_id: str, actor_id: str, request_id: s
         await conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
         cursor = await conn.execute(
             "INSERT INTO documents (id, tenant_id, filename, media_type, size_bytes, sha256, "
-            "allowed_roles, uploaded_by) SELECT %s, id, %s, %s, %s, %s, %s, %s "
+            "allowed_roles, uploaded_by, replaces_id) SELECT %s, id, %s, %s, %s, %s, %s, %s, %s "
             "FROM tenants WHERE status = 'active'",
             (doc["id"], doc["filename"], doc["media_type"], doc["size_bytes"], doc["sha256"],
-             doc["allowed_roles"], actor_id))
+             doc["allowed_roles"], actor_id, doc.get("replaces_id")))
         if cursor.rowcount != 1:
             raise LookupError("tenant is not active")
         await conn.execute(
             "INSERT INTO audit_events (tenant_id, actor_id, action, request_id) "
-            "VALUES (%s, %s, 'document.uploaded', %s)", (tenant_id, actor_id, request_id))
+            "VALUES (%s, %s, %s, %s)", (tenant_id, actor_id,
+            "document.replaced" if doc.get("replaces_id") else "document.uploaded", request_id))
 
 
 async def visible_documents(url: str, tenant_id: str, roles: list[str],
@@ -64,7 +65,9 @@ async def delete_document(url: str, tenant_id: str, actor_id: str, request_id: s
         await conn.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant_id,))
         visible = ("id = %s AND status <> 'DELETED' AND allowed_roles && %s::text[]")
         cursor = await conn.execute(
-            f"UPDATE documents SET status = 'DELETED' WHERE {visible} AND status <> 'PARSING'",
+            f"UPDATE documents SET status = 'DELETED' WHERE {visible} AND status <> 'PARSING' "
+            "AND NOT EXISTS (SELECT 1 FROM documents r WHERE r.replaces_id = documents.id "
+            "AND r.status IN ('UPLOADED', 'PARSING'))",
             (document_id, roles))
         if cursor.rowcount != 1:
             cursor = await conn.execute(
