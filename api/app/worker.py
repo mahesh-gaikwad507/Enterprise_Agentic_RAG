@@ -13,19 +13,20 @@ from app import parsing, vectors
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 log = logging.getLogger("worker")
+MAX_ATTEMPTS = 3
 
 
 def process_one(url: str, file_root: str) -> bool:
     """Claim and process one document. Returns False when there is nothing to do."""
     with psycopg.connect(url) as conn:
         row = conn.execute(
-            "UPDATE documents SET status = 'PARSING' WHERE id = ("
+            "UPDATE documents SET status = 'PARSING', attempts = attempts + 1 WHERE id = ("
             "SELECT id FROM documents WHERE status = 'UPLOADED' ORDER BY created_at "
             "FOR UPDATE SKIP LOCKED LIMIT 1) "
-            "RETURNING id::text, tenant_id::text, media_type, allowed_roles").fetchone()
+            "RETURNING id::text, tenant_id::text, media_type, allowed_roles, attempts").fetchone()
     if not row:
         return False
-    document_id, tenant_id, media_type, roles = row
+    document_id, tenant_id, media_type, roles, attempts = row
 
     def set_status(status):
         with psycopg.connect(url) as conn:
@@ -50,11 +51,14 @@ def process_one(url: str, file_root: str) -> bool:
             {"id": i, "vector": v,
              "payload": {"tenant_id": tenant_id, "document_id": document_id, "allowed_roles": roles}}
             for i, v in zip(ids, embeddings)])
-        set_status("READY")
+        with psycopg.connect(url) as conn:
+            conn.execute("UPDATE documents SET status = 'READY', embedding_model = %s WHERE id = %s",
+                         (vectors.MODEL, document_id))
         result = {"status": "READY", "chunks": len(chunks)}
     except httpx.TransportError as exc:  # Qdrant not reachable: try again later
-        set_status("UPLOADED")
-        result = {"status": "RETRY", "error": type(exc).__name__}
+        status = "UPLOADED" if attempts < MAX_ATTEMPTS else "INDEX_FAILED"
+        set_status(status)
+        result = {"status": status, "attempt": attempts, "error": type(exc).__name__}
         time.sleep(10)
     except Exception as exc:  # type only: messages can contain document text
         set_status(stage)
@@ -67,7 +71,9 @@ def main():
     url, file_root = os.environ["DATABASE_URL"], os.environ.get("FILE_ROOT", "/data/files")
     vectors.ensure_collection()  # exits and restarts if Qdrant is not up yet
     with psycopg.connect(url) as conn:  # single worker: requeue work cut off by a restart
-        conn.execute("UPDATE documents SET status = 'UPLOADED' WHERE status = 'PARSING'")
+        # A document that keeps crashing the worker is not retried for ever.
+        conn.execute("UPDATE documents SET status = CASE WHEN attempts < %s THEN 'UPLOADED' "
+                     "ELSE 'PARSE_FAILED' END WHERE status = 'PARSING'", (MAX_ATTEMPTS,))
     while True:
         if not process_one(url, file_root):
             time.sleep(2)
